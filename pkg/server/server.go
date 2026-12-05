@@ -44,8 +44,7 @@ type Config struct {
 	TLSMinVersion       string
 	TLSCurvePreferences []string
 	DisableHTTP2        bool
-	// StatePath is the base path for the files the BitWarden SDK persists its sessions into,
-	// one per access token. Empty disables persistence and re-authenticates on every request.
+	// StatePath is the base path for per-token session files. Empty disables persistence by default.
 	StatePath string
 	// StatePathExplicit reports whether StatePath was asked for rather than defaulted,
 	// which decides between failing and falling back to a stateless session.
