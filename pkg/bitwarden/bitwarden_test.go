@@ -158,7 +158,6 @@ func TestEnsureStatePath(t *testing.T) {
 	})
 }
 
-// testTokenID is the access token ID embedded in testToken, "0.<id>.<secret>:<key>".
 var testTokenID = strings.Split(testToken, ".")[1]
 
 func TestLoginStatePath(t *testing.T) {
@@ -171,7 +170,7 @@ func TestLoginStatePath(t *testing.T) {
 		want     *string
 	}{
 		{name: "each token gets its own file without a header", fallback: fallback, want: new(fallback + "-" + testTokenID)},
-		{name: "header wins over the per-token file", header: "/from/header", fallback: fallback, want: new("/from/header")},
+		{name: "header wins over the per-token file", header: "./from/header", fallback: fallback, want: new("./from/header")},
 		{name: "header is used when state is disabled", header: "/from/header", want: new("/from/header")},
 		{name: "no path at all stays in memory", want: nil},
 	}
@@ -248,12 +247,15 @@ func TestLoginSerializesLoginsSharingAStateFile(t *testing.T) {
 		newBitwardenClientFn = prevBitwardenClient
 	}()
 
-	fallback := filepath.Join(t.TempDir(), ".bitwarden-state")
+	fallback, err := filepath.Abs(".bitwarden-state")
+	require.NoError(t, err)
+	headers := []string{"", "./.bitwarden-state-" + testTokenID}
 
 	var wg sync.WaitGroup
-	for range 8 {
+	for i := range 8 {
+		header := headers[i%len(headers)]
 		wg.Go(func() {
-			_, err := Login(&LoginRequest{RequestBase: &RequestBase{}, AccessToken: testToken}, fallback)
+			_, err := Login(&LoginRequest{RequestBase: &RequestBase{}, AccessToken: testToken, StatePath: header}, fallback)
 			assert.NoError(t, err)
 		})
 	}
@@ -322,7 +324,6 @@ func TestPathLocksIsolationTimeoutAndCleanup(t *testing.T) {
 	releaseA, ok := locks.acquire("a", time.Second)
 	require.True(t, ok)
 
-	// A held lock must not delay a different path.
 	releaseB, ok := locks.acquire("b", time.Second)
 	require.True(t, ok)
 	releaseB()
