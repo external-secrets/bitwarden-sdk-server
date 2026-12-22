@@ -23,10 +23,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
-	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/bitwarden/sdk-go/v2"
 	"github.com/go-chi/chi/v5"
@@ -213,57 +210,6 @@ func TestStateFileID(t *testing.T) {
 	})
 }
 
-type concurrencyClient struct {
-	testClient
-
-	active    *atomic.Int32
-	maxActive *atomic.Int32
-}
-
-func (c *concurrencyClient) AccessTokenLogin(_ string, _ *string) error {
-	n := c.active.Add(1)
-	defer c.active.Add(-1)
-
-	for {
-		m := c.maxActive.Load()
-		if n <= m || c.maxActive.CompareAndSwap(m, n) {
-			break
-		}
-	}
-
-	time.Sleep(5 * time.Millisecond)
-
-	return nil
-}
-
-func TestLoginSerializesLoginsSharingAStateFile(t *testing.T) {
-	var active, maxActive atomic.Int32
-
-	prevBitwardenClient := newBitwardenClientFn
-	newBitwardenClientFn = func(_, _ *string) (sdk.BitwardenClientInterface, error) {
-		return &concurrencyClient{active: &active, maxActive: &maxActive}, nil
-	}
-	defer func() {
-		newBitwardenClientFn = prevBitwardenClient
-	}()
-
-	fallback, err := filepath.Abs(".bitwarden-state")
-	require.NoError(t, err)
-	headers := []string{"", "./.bitwarden-state-" + testTokenID}
-
-	var wg sync.WaitGroup
-	for i := range 8 {
-		header := headers[i%len(headers)]
-		wg.Go(func() {
-			_, err := Login(&LoginRequest{RequestBase: &RequestBase{}, AccessToken: testToken, StatePath: header}, fallback)
-			assert.NoError(t, err)
-		})
-	}
-	wg.Wait()
-
-	assert.Equal(t, int32(1), maxActive.Load(), "logins sharing a state file must not overlap")
-}
-
 func TestLoginClosesClientOnFailure(t *testing.T) {
 	prevBitwardenClient := newBitwardenClientFn
 	mockClient := &testClient{loginErr: errors.New("error sending request")}
@@ -317,28 +263,4 @@ func TestWardenClosesClientOnLoginFailure(t *testing.T) {
 
 	assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
 	assert.True(t, mockClient.closed, "client must be closed when login fails")
-}
-
-func TestPathLocksIsolationTimeoutAndCleanup(t *testing.T) {
-	locks := newPathLocks()
-	releaseA, ok := locks.acquire("a", time.Second)
-	require.True(t, ok)
-
-	releaseB, ok := locks.acquire("b", time.Second)
-	require.True(t, ok)
-	releaseB()
-
-	started := time.Now()
-	releaseWaiter, ok := locks.acquire("a", 20*time.Millisecond)
-	require.False(t, ok)
-	assert.GreaterOrEqual(t, time.Since(started), 20*time.Millisecond)
-	releaseWaiter()
-	releaseA()
-
-	releaseAgain, ok := locks.acquire("a", time.Second)
-	require.True(t, ok)
-	releaseAgain()
-	locks.mu.Lock()
-	defer locks.mu.Unlock()
-	assert.Empty(t, locks.locks)
 }

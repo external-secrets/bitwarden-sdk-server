@@ -25,8 +25,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
-	"sync"
-	"time"
 
 	"github.com/bitwarden/sdk-go/v2"
 )
@@ -103,82 +101,13 @@ func Login(req *LoginRequest, statePathDefault string) (sdk.BitwardenClientInter
 		return nil, fmt.Errorf("failed to create client: %w", err)
 	}
 
-	if err := accessTokenLogin(bitwardenClient, req.AccessToken, state); err != nil {
+	if err := bitwardenClient.AccessTokenLogin(req.AccessToken, state); err != nil {
 		bitwardenClient.Close()
 
 		return nil, fmt.Errorf("bitwarden login: %w", err)
 	}
 
 	return bitwardenClient, nil
-}
-
-// This limits the wait for the lock. The SDK login itself has no timeout.
-const loginLockTimeout = 10 * time.Second
-
-var stateFileLocks = newPathLocks()
-
-type pathLocks struct {
-	mu    sync.Mutex
-	locks map[string]*pathLock
-}
-
-type pathLock struct {
-	ch   chan struct{}
-	refs int
-}
-
-func newPathLocks() *pathLocks {
-	return &pathLocks{locks: map[string]*pathLock{}}
-}
-
-// Call release even after a timeout to drop the waiter's reference.
-func (p *pathLocks) acquire(path string, timeout time.Duration) (release func(), locked bool) {
-	p.mu.Lock()
-	l := p.locks[path]
-	if l == nil {
-		l = &pathLock{ch: make(chan struct{}, 1)}
-		p.locks[path] = l
-	}
-	l.refs++
-	p.mu.Unlock()
-
-	drop := func() {
-		p.mu.Lock()
-		l.refs--
-		if l.refs == 0 {
-			delete(p.locks, path)
-		}
-		p.mu.Unlock()
-	}
-
-	timer := time.NewTimer(timeout)
-	defer timer.Stop()
-
-	select {
-	case l.ch <- struct{}{}:
-		return func() { <-l.ch; drop() }, true
-	case <-timer.C:
-		return drop, false
-	}
-}
-
-func accessTokenLogin(client sdk.BitwardenClientInterface, accessToken string, state *string) error {
-	if state == nil {
-		return client.AccessTokenLogin(accessToken, nil)
-	}
-
-	key, err := filepath.Abs(*state)
-	if err != nil {
-		return fmt.Errorf("resolve state file lock path: %w", err)
-	}
-
-	release, locked := stateFileLocks.acquire(key, loginLockTimeout)
-	defer release()
-	if !locked {
-		return fmt.Errorf("timed out waiting for state file login lock")
-	}
-
-	return client.AccessTokenLogin(accessToken, state)
 }
 
 func stateFilePath(header, accessToken, statePathDefault string) string {
