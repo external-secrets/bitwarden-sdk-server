@@ -60,3 +60,26 @@ tests:
     asserts:
       - notExists:
           path: spec.ingressClassName
+  - it: should keep numeric-looking names and paths as strings
+    set:
+      ingress.enabled: true
+      ingress.className: "123"
+      ingress.hosts:
+        - host: bitwarden.example.com
+          paths:
+            - path: "/a #b"
+              pathType: Prefix
+      ingress.tls:
+        - secretName: "456"
+          hosts:
+            - bitwarden.example.com
+    asserts:
+      - equal:
+          path: spec.ingressClassName
+          value: "123"
+      - equal:
+          path: spec.tls[0].secretName
+          value: "456"
+      - equal:
+          path: spec.rules[0].http.paths[0].path
+          value: "/a #b"
