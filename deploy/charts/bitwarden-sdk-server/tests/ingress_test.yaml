@@ -1,0 +1,85 @@
+suite: test ingress
+templates:
+  - ingress.yaml
+tests:
+  - it: should not render an ingress by default
+    asserts:
+      - hasDocuments:
+          count: 0
+  - it: should render an ingress when enabled
+    set:
+      ingress.enabled: true
+      ingress.className: nginx
+      ingress.annotations:
+        nginx.ingress.kubernetes.io/backend-protocol: HTTPS
+      ingress.hosts:
+        - host: bitwarden.example.com
+          paths:
+            - path: /
+              pathType: Prefix
+      ingress.tls:
+        - secretName: bitwarden-tls
+          hosts:
+            - bitwarden.example.com
+    asserts:
+      - hasDocuments:
+          count: 1
+      - isKind:
+          of: Ingress
+      - equal:
+          path: metadata.name
+          value: bitwarden-sdk-server
+      - equal:
+          path: metadata.annotations["nginx.ingress.kubernetes.io/backend-protocol"]
+          value: HTTPS
+      - equal:
+          path: spec.ingressClassName
+          value: nginx
+      - equal:
+          path: spec.rules[0].host
+          value: bitwarden.example.com
+      - equal:
+          path: spec.rules[0].http.paths[0]
+          value:
+            path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: bitwarden-sdk-server
+                port:
+                  number: 9998
+      - equal:
+          path: spec.tls
+          value:
+            - secretName: bitwarden-tls
+              hosts:
+                - bitwarden.example.com
+  - it: should omit ingressClassName when className is empty
+    set:
+      ingress.enabled: true
+    asserts:
+      - notExists:
+          path: spec.ingressClassName
+  - it: should keep numeric-looking names and paths as strings
+    set:
+      ingress.enabled: true
+      ingress.className: "123"
+      ingress.hosts:
+        - host: bitwarden.example.com
+          paths:
+            - path: "/a #b"
+              pathType: Prefix
+      ingress.tls:
+        - secretName: "456"
+          hosts:
+            - bitwarden.example.com
+    asserts:
+      - equal:
+          path: spec.ingressClassName
+          value: "123"
+      - equal:
+          path: spec.tls[0].secretName
+          value: "456"
+      - equal:
+          path: spec.rules[0].http.paths[0].path
+          value: "/a #b"
