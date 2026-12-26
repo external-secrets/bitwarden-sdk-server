@@ -22,6 +22,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/bitwarden/sdk-go/v2"
@@ -154,15 +155,20 @@ func TestEnsureStatePath(t *testing.T) {
 	})
 }
 
+var testTokenID = strings.Split(testToken, ".")[1]
+
 func TestLoginStatePath(t *testing.T) {
+	fallback := filepath.Join(string(filepath.Separator), "state", ".bitwarden-state")
+
 	tests := []struct {
 		name     string
 		header   string
 		fallback string
 		want     *string
 	}{
-		{name: "header wins over the fallback", header: "/from/header", fallback: "/from/flag", want: new("/from/header")},
-		{name: "fallback is used without a header", fallback: "/from/flag", want: new("/from/flag")},
+		{name: "each token gets its own file without a header", fallback: fallback, want: new(fallback + "-" + testTokenID)},
+		{name: "header wins over the per-token file", header: "./from/header", fallback: fallback, want: new("./from/header")},
+		{name: "header is used when state is disabled", header: "/from/header", want: new("/from/header")},
 		{name: "no path at all stays in memory", want: nil},
 	}
 
@@ -180,6 +186,28 @@ func TestLoginStatePath(t *testing.T) {
 			assert.Equal(t, tt.want, mockClient.statePath)
 		})
 	}
+}
+
+func TestStateFileID(t *testing.T) {
+	t.Run("uses the access token ID", func(t *testing.T) {
+		assert.Equal(t, testTokenID, stateFileID(testToken))
+	})
+
+	t.Run("lowercases the access token ID", func(t *testing.T) {
+		assert.Equal(t, testTokenID, stateFileID("0.0F0A8A7E-D737-498D-BE6A-B1930064C31C.secret:key"))
+	})
+
+	t.Run("tokens with different IDs get different files", func(t *testing.T) {
+		other := "0.11111111-2222-3333-4444-555555555555.secret:key"
+		assert.NotEqual(t, stateFileID(testToken), stateFileID(other))
+	})
+
+	t.Run("falls back to a hash for an unknown format", func(t *testing.T) {
+		id := stateFileID("../../not-a-token")
+		assert.Len(t, id, 64)
+		assert.Equal(t, filepath.Base(id), id)
+		assert.NotEqual(t, id, stateFileID("../../another-token"))
+	})
 }
 
 func TestLoginClosesClientOnFailure(t *testing.T) {

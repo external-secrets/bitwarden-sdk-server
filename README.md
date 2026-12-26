@@ -171,6 +171,9 @@ Warden-Api-Url: <url>
 Warden-Identity-Url: <url>
 ```
 
+By default, each access token has its own session file at `<state-path>-<token-id>`.
+Set `Warden-State-Path` to use a specific file.
+
 A sample call could look something like this:
 
 ```

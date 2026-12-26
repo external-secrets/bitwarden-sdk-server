@@ -16,11 +16,15 @@ package bitwarden
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strings"
 
 	"github.com/bitwarden/sdk-go/v2"
 )
@@ -81,7 +85,8 @@ func Login(req *LoginRequest, statePathDefault string) (sdk.BitwardenClientInter
 	// Configuring the URLS is optional, set them to nil to use the default values
 	apiURL := setOrDefault(req.APIURL, defaultAPIURL)
 	identityURL := setOrDefault(req.IdentityURL, defaultIdentityURL)
-	statePath := setOrDefault(req.StatePath, statePathDefault)
+
+	statePath := stateFilePath(req.StatePath, req.AccessToken, statePathDefault)
 
 	// A nil state path tells the SDK to keep the session in memory only.
 	var state *string
@@ -103,6 +108,30 @@ func Login(req *LoginRequest, statePathDefault string) (sdk.BitwardenClientInter
 	}
 
 	return bitwardenClient, nil
+}
+
+func stateFilePath(header, accessToken, statePathDefault string) string {
+	if header != "" {
+		return header
+	}
+
+	if statePathDefault == "" {
+		return ""
+	}
+
+	return statePathDefault + "-" + stateFileID(accessToken)
+}
+
+var accessTokenIDPattern = regexp.MustCompile(`^0\.([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})\.`)
+
+func stateFileID(accessToken string) string {
+	if m := accessTokenIDPattern.FindStringSubmatch(accessToken); m != nil {
+		return strings.ToLower(m[1])
+	}
+
+	sum := sha256.Sum256([]byte(accessToken))
+
+	return hex.EncodeToString(sum[:])
 }
 
 // NewWarden builds a middleware to use with the BitWarden API.
